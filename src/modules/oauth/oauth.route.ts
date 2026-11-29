@@ -163,7 +163,8 @@ oauthRouter.get('/:provider/authorize', async (req: Request, res: Response) => {
 
         let redirectUrl = '';
         if (provider === 'github') {
-            redirectUrl = `https://github.com/login/oauth/authorize?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(callbackUrl)}&state=${encodeURIComponent(state)}`;
+            const scopes = encodeURIComponent('repo read:org user:email read:user');
+            redirectUrl = `https://github.com/login/oauth/authorize?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(callbackUrl)}&scope=${scopes}&state=${encodeURIComponent(state)}`;
         } else if (provider === 'slack') {
             const botScopes = encodeURIComponent('channels:read,channels:join,channels:history,groups:read,groups:history,users:read,users:read.email,team:read');
             redirectUrl = `https://slack.com/oauth/v2/authorize?client_id=${encodeURIComponent(clientId)}&scope=${botScopes}&redirect_uri=${encodeURIComponent(callbackUrl)}&state=${encodeURIComponent(state)}`;
@@ -244,7 +245,7 @@ oauthRouter.get('/:provider/callback', async (req: Request, res: Response) => {
             if (tokenData.expires_in) {
                 expiresAt = new Date(Date.now() + tokenData.expires_in * 1000);
             }
-            scopes = tokenData.scope ? tokenData.scope.split(',').map((s: string) => s.trim()) : [];
+            scopes = tokenData.scope ? tokenData.scope.split(/[\s,]+/).map((s: string) => s.trim()).filter(Boolean) : [];
 
             // Fetch GitHub profile
             try {
@@ -259,6 +260,26 @@ oauthRouter.get('/:provider/callback', async (req: Request, res: Response) => {
                 }
             } catch (uErr: any) {
                 console.warn('[OAuthBroker] Could not fetch user profile:', uErr?.message);
+            }
+
+            // Fallback: If user's public email is private/null, fetch primary verified email via /user/emails
+            if (!accountEmail) {
+                try {
+                    const eRes = await fetch('https://api.github.com/user/emails', {
+                        headers: { Authorization: `Bearer ${accessToken}`, 'User-Agent': 'Cortex-Admin/1.0' }
+                    });
+                    if (eRes.ok) {
+                        const emails = (await eRes.json()) as any[];
+                        if (Array.isArray(emails) && emails.length > 0) {
+                            const primary = emails.find((e) => e.primary && e.verified) || emails.find((e) => e.verified) || emails[0];
+                            if (primary?.email) {
+                                accountEmail = primary.email;
+                            }
+                        }
+                    }
+                } catch (eErr: any) {
+                    console.warn('[OAuthBroker] Could not fetch user emails:', eErr?.message);
+                }
             }
         } else if (provider === 'slack') {
             const clientId = env.SLACK_CLIENT_ID || process.env.SLACK_CLIENT_ID || '';
@@ -589,7 +610,7 @@ oauthRouter.post('/:provider/refresh', async (req: Request, res: Response) => {
             const clientSecret = env.GITHUB_CLIENT_SECRET || process.env.GITHUB_CLIENT_SECRET || '';
 
             if (!clientId || !clientSecret) {
-                return res.status(500).json({ success: false, error: 'GitHub App credentials not configured on Cortex-Admin' });
+                return res.status(500).json({ success: false, error: 'GitHub OAuth credentials not configured on Cortex-Admin' });
             }
 
             const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
