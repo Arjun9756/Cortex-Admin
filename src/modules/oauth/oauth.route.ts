@@ -4,12 +4,99 @@ import pool from '../../config/db.config.js';
 import env from '../../config/env.config.js';
 import { RowDataPacket } from 'mysql2';
 import { snowflake } from '../../utils/SnowFlakeIdGenerator.js';
+import { requireAdmin } from '../../middleware/auth.middleware.js';
+import { buildClickUpAuthorizeUrl, exchangeClickUpCode } from './providers/clickup.provider.js';
 
-export const oauthRouter = Router();
+export type OAuthProvider = 'github' | 'slack' | 'jira' | 'clickup';
+const SUPPORTED_PROVIDERS: readonly OAuthProvider[] = ['github', 'slack', 'jira', 'clickup'];
+const MAX_IN_MEMORY_ENTRIES = 10_000;
+
+export function isSupportedProvider(value: string): value is OAuthProvider {
+    return (SUPPORTED_PROVIDERS as readonly string[]).includes(value);
+}
+
+/**
+ * Constant-time string comparison to prevent timing side-channel leaks.
+ */
+export function timingSafeStringEqual(a: string, b: string): boolean {
+    const bufA = Buffer.from(a, 'utf8');
+    const bufB = Buffer.from(b, 'utf8');
+    if (bufA.length !== bufB.length) {
+        return false;
+    }
+    return crypto.timingSafeEqual(bufA, bufB);
+}
+
+/**
+ * Serializes a value safely for embedding inside an HTML <script> block,
+ * neutralizing `</script>`, `<!--`, and Unicode line separators.
+ */
+export function safeJsonForScript(value: unknown): string {
+    return JSON.stringify(value)
+        .replace(/</g, '\\u003c')
+        .replace(/>/g, '\\u003e')
+        .replace(/&/g, '\\u0026')
+        .replace(/\u2028/g, '\\u2028')
+        .replace(/\u2029/g, '\\u2029');
+}
+
+/**
+ * Validates and sanitizes client return URLs to prevent javascript:/data: XSS
+ * and credential-in-URL phishing.
+ */
+export function sanitizeReturnUrl(rawUrl: unknown): string {
+    if (typeof rawUrl !== 'string') return 'http://localhost:5173';
+    const trimmed = rawUrl.trim();
+    if (!trimmed || trimmed.length > 2048) return 'http://localhost:5173';
+    try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+            return 'http://localhost:5173';
+        }
+        if (parsed.username || parsed.password) {
+            return 'http://localhost:5173';
+        }
+        parsed.searchParams.delete('claim_ticket');
+        parsed.searchParams.delete('error');
+        parsed.searchParams.delete('code');
+        parsed.searchParams.delete('state');
+        return parsed.toString();
+    } catch {
+        return 'http://localhost:5173';
+    }
+}
+
+/**
+ * Validates client webhook URLs (requires https:, or http: for localhost/127.0.0.1 only).
+ */
+export function validateWebhookUrl(rawUrl: unknown): string | null {
+    if (typeof rawUrl !== 'string') return null;
+    const trimmed = rawUrl.trim().replace(/\/+$/, '');
+    if (!trimmed || trimmed.length > 500) return null;
+    try {
+        const parsed = new URL(trimmed);
+        if (parsed.username || parsed.password) return null;
+        if (parsed.protocol === 'https:') return parsed.toString().replace(/\/+$/, '');
+        if (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
+            return parsed.toString().replace(/\/+$/, '');
+        }
+        return null;
+    } catch {
+        return null;
+    }
+}
+
+function enforceMapCapacity<K, V>(map: Map<K, V>, maxEntries = MAX_IN_MEMORY_ENTRIES): void {
+    while (map.size >= maxEntries) {
+        const oldestKey = map.keys().next().value;
+        if (oldestKey === undefined) break;
+        map.delete(oldestKey);
+    }
+}
 
 // Store temporary OAuth states (10 min TTL)
 interface OAuthStateInfo {
-    provider: 'github' | 'slack' | 'jira';
+    provider: OAuthProvider;
     licenseKey: string;
     clientId: string;
     returnUrl: string;
@@ -21,7 +108,7 @@ const authStates = new Map<string, OAuthStateInfo>();
 interface ClaimTicketInfo {
     ticket: string;
     licenseKey: string;
-    provider: 'github' | 'slack' | 'jira';
+    provider: OAuthProvider;
     accessToken: string;
     refreshToken?: string | null;
     expiresAt?: Date | null;
@@ -33,6 +120,8 @@ interface ClaimTicketInfo {
         cloudId?: string;
         siteName?: string;
         siteUrl?: string;
+        teamId?: string;
+        teamName?: string;
         [key: string]: any;
     };
     signingSecret?: string | null;
@@ -50,7 +139,7 @@ function cleanExpired() {
         if (now - info.createdAt > 60000) claimTickets.delete(ticket);
     }
 }
-setInterval(cleanExpired, 30000);
+setInterval(cleanExpired, 30000).unref();
 
 // Production-grade Dynamic Base URL resolution (Host Header & Proxy Aware)
 function getBaseUrl(req: Request): string {
@@ -71,35 +160,41 @@ function getBaseUrl(req: Request): string {
     return 'https://admin.cortexco.in';
 }
 
-// Helper to validate license key
-async function validateLicense(licenseKey: string): Promise<{ valid: boolean; clientId?: string; error?: string }> {
-    if (!licenseKey) {
-        return { valid: false, error: 'License key is required' };
-    }
-    const [rows] = await pool.query<RowDataPacket[]>(
-        'SELECT id, client_id, status, expiry_date FROM licenses WHERE license_key = ?',
-        [licenseKey.trim()]
-    );
-    if (!rows || rows.length === 0) {
-        return { valid: false, error: 'License key not found' };
-    }
-    const license = rows[0];
-    if (!license) {
-        return { valid: false, error: 'License record not found' };
-    }
-    if (license.status !== 'active') {
-        return { valid: false, error: `License is ${license.status}. Please renew your license.` };
-    }
-    if (license.expiry_date && new Date(license.expiry_date).getTime() < Date.now()) {
-        return { valid: false, error: 'License has expired.' };
-    }
-    return { valid: true, clientId: license.client_id };
-}
+export type OAuthQueryFn = (sql: string, params?: any[]) => Promise<any>;
 
-// 0. GET /api/oauth/connectors - Return all client connectors for Admin Console
-oauthRouter.get('/connectors', async (req: Request, res: Response) => {
+export function createOAuthRouter(deps?: { queryFn?: OAuthQueryFn }): Router {
+    const router = Router();
+    const queryFn: OAuthQueryFn = deps?.queryFn ?? ((sql: string, params?: any[]) => pool.query(sql, params));
+
+    // Helper to validate license key
+    async function validateLicense(licenseKey: string): Promise<{ valid: boolean; clientId?: string; error?: string }> {
+        if (!licenseKey) {
+            return { valid: false, error: 'License key is required' };
+        }
+        const [rows] = await queryFn(
+            'SELECT id, client_id, status, expiry_date FROM licenses WHERE license_key = ?',
+            [licenseKey.trim()]
+        ) as [RowDataPacket[], any];
+        if (!rows || rows.length === 0) {
+            return { valid: false, error: 'License key not found' };
+        }
+        const license = rows[0];
+        if (!license) {
+            return { valid: false, error: 'License record not found' };
+        }
+        if (license.status !== 'active') {
+            return { valid: false, error: `License is ${license.status}. Please renew your license.` };
+        }
+        if (license.expiry_date && new Date(license.expiry_date).getTime() < Date.now()) {
+            return { valid: false, error: 'License has expired.' };
+        }
+        return { valid: true, clientId: license.client_id };
+    }
+
+// 0. GET /api/oauth/connectors - Return all client connectors for Admin Console (Admin only)
+router.get('/connectors', requireAdmin, async (req: Request, res: Response) => {
     try {
-        const [rows]: any = await pool.query(`
+        const [rows]: any = await queryFn(`
             SELECT cc.id, cc.client_id, cc.license_key, cc.provider, cc.status,
                    cc.account_name, cc.account_email, cc.account_id, cc.scopes,
                    cc.webhook_url, cc.connected_at, cc.updated_at,
@@ -115,15 +210,20 @@ oauthRouter.get('/connectors', async (req: Request, res: Response) => {
 });
 
 // 1. GET /api/oauth/:provider/authorize
-oauthRouter.get('/:provider/authorize', async (req: Request, res: Response) => {
+router.get('/:provider/authorize', async (req: Request, res: Response) => {
     try {
-        const provider = req.params.provider as 'github' | 'slack' | 'jira';
-        if (!['github', 'slack', 'jira'].includes(provider)) {
-            return res.status(400).json({ success: false, error: `Unsupported provider: ${provider}` });
+        const rawProvider = String(req.params.provider || '').toLowerCase();
+        if (!isSupportedProvider(rawProvider)) {
+            return res.status(400).json({ success: false, error: `Unsupported provider: ${rawProvider}` });
         }
+        const provider: OAuthProvider = rawProvider;
 
-        const licenseKey = (req.query.license_key as string) || (req.query.licenseKey as string) || '';
-        const returnUrl = (req.query.return_url as string) || (req.query.returnUrl as string) || 'http://localhost:5173';
+        const rawLicenseKey = (req.query.license_key as string) || (req.query.licenseKey as string) || '';
+        const licenseKey = typeof rawLicenseKey === 'string' ? rawLicenseKey.trim() : '';
+        if (!licenseKey || licenseKey.length > 128) {
+            return res.status(400).json({ success: false, error: 'Valid license_key is required' });
+        }
+        const returnUrl = sanitizeReturnUrl(req.query.return_url || req.query.returnUrl);
 
         // 1. Verify Client License
         const licenseCheck = await validateLicense(licenseKey);
@@ -139,6 +239,7 @@ oauthRouter.get('/:provider/authorize', async (req: Request, res: Response) => {
         if (provider === 'github') clientId = env.GITHUB_CLIENT_ID || process.env.GITHUB_CLIENT_ID || '';
         if (provider === 'slack') clientId = env.SLACK_CLIENT_ID || process.env.SLACK_CLIENT_ID || '';
         if (provider === 'jira') clientId = env.JIRA_CLIENT_ID || process.env.JIRA_CLIENT_ID || '';
+        if (provider === 'clickup') clientId = env.CLICKUP_CLIENT_ID || process.env.CLICKUP_CLIENT_ID || '';
 
         if (!clientId) {
             return res.status(500).json({
@@ -148,6 +249,7 @@ oauthRouter.get('/:provider/authorize', async (req: Request, res: Response) => {
         }
 
         cleanExpired();
+        enforceMapCapacity(authStates);
 
         const state = crypto.randomBytes(24).toString('hex');
         authStates.set(state, {
@@ -171,6 +273,8 @@ oauthRouter.get('/:provider/authorize', async (req: Request, res: Response) => {
         } else if (provider === 'jira') {
             const scopes = encodeURIComponent('read:jira-work read:jira-user manage:jira-webhook offline_access read:me');
             redirectUrl = `https://auth.atlassian.com/authorize?audience=api.atlassian.com&client_id=${encodeURIComponent(clientId)}&scope=${scopes}&redirect_uri=${encodeURIComponent(callbackUrl)}&state=${encodeURIComponent(state)}&response_type=code&prompt=consent`;
+        } else if (provider === 'clickup') {
+            redirectUrl = buildClickUpAuthorizeUrl(clientId, callbackUrl, state);
         }
 
         return res.redirect(redirectUrl);
@@ -181,9 +285,18 @@ oauthRouter.get('/:provider/authorize', async (req: Request, res: Response) => {
 });
 
 // 2. GET /api/oauth/:provider/callback
-oauthRouter.get('/:provider/callback', async (req: Request, res: Response) => {
+router.get('/:provider/callback', async (req: Request, res: Response) => {
     try {
-        const provider = req.params.provider as 'github' | 'slack' | 'jira';
+        const rawProvider = String(req.params.provider || '').toLowerCase();
+        if (!isSupportedProvider(rawProvider)) {
+            return renderBridgeHtml(res, {
+                success: false,
+                provider: rawProvider,
+                error: `Unsupported OAuth provider: ${rawProvider}`,
+                returnUrl: 'http://localhost:5173'
+            });
+        }
+        const provider: OAuthProvider = rawProvider;
         const code = (req.query.code as string) || '';
         const state = (req.query.state as string) || '';
         const error = (req.query.error as string) || (req.query.error_description as string);
@@ -201,7 +314,7 @@ oauthRouter.get('/:provider/callback', async (req: Request, res: Response) => {
             });
         }
 
-        if (!code || !stateInfo) {
+        if (!code || !stateInfo || stateInfo.provider !== provider) {
             return renderBridgeHtml(res, {
                 success: false,
                 provider,
@@ -211,6 +324,17 @@ oauthRouter.get('/:provider/callback', async (req: Request, res: Response) => {
         }
 
         authStates.delete(state);
+
+        // Re-verify license is still active and non-expired at callback time
+        const callbackLicenseCheck = await validateLicense(stateInfo.licenseKey);
+        if (!callbackLicenseCheck.valid) {
+            return renderBridgeHtml(res, {
+                success: false,
+                provider,
+                error: callbackLicenseCheck.error || 'License is no longer active.',
+                returnUrl
+            });
+        }
 
         const baseUrl = getBaseUrl(req);
         const callbackUrl = `${baseUrl}/api/oauth/${provider}/callback`;
@@ -376,12 +500,28 @@ oauthRouter.get('/:provider/callback', async (req: Request, res: Response) => {
 
             if (cloudId) accountId = cloudId;
             ticketMetadata = { cloudId, siteName, siteUrl };
+        } else if (provider === 'clickup') {
+            const clientId = env.CLICKUP_CLIENT_ID || process.env.CLICKUP_CLIENT_ID || '';
+            const clientSecret = env.CLICKUP_CLIENT_SECRET || process.env.CLICKUP_CLIENT_SECRET || '';
+            const cuResult = await exchangeClickUpCode({
+                clientId,
+                clientSecret,
+                code
+            });
+            accessToken = cuResult.accessToken;
+            refreshToken = cuResult.refreshToken;
+            expiresAt = cuResult.expiresAt;
+            accountId = cuResult.accountId;
+            accountName = cuResult.accountName;
+            accountEmail = cuResult.accountEmail;
+            scopes = cuResult.scopes;
+            ticketMetadata = cuResult.metadata;
         }
 
         // 4. Sync status into MySQL client_connectors
         try {
             const connectorId = snowflake.nextID().toString();
-            await pool.query(
+            await queryFn(
                 `INSERT INTO client_connectors (
                     id, client_id, license_key, provider, status, 
                     account_name, account_email, account_id, scopes, connected_at, updated_at
@@ -410,6 +550,8 @@ oauthRouter.get('/:provider/callback', async (req: Request, res: Response) => {
         }
 
         // 5. Generate short-lived claim ticket (60s TTL)
+        cleanExpired();
+        enforceMapCapacity(claimTickets);
         const ticket = `cortex_ticket_${crypto.randomBytes(32).toString('hex')}`;
         claimTickets.set(ticket, {
             ticket,
@@ -447,26 +589,40 @@ oauthRouter.get('/:provider/callback', async (req: Request, res: Response) => {
 });
 
 // 3. POST /api/oauth/claim (Called by client backend to securely claim the token)
-oauthRouter.post('/claim', async (req: Request, res: Response) => {
+router.post('/claim', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Referrer-Policy', 'no-referrer');
     try {
-        const { ticket, license_key } = req.body;
-        if (!ticket || !license_key) {
+        const { ticket, license_key } = req.body ?? {};
+        if (typeof ticket !== 'string' || typeof license_key !== 'string' || !ticket.trim() || !license_key.trim()) {
             return res.status(400).json({ success: false, error: 'ticket and license_key are required' });
+        }
+
+        const cleanTicket = ticket.trim();
+        const cleanLicenseKey = license_key.trim();
+        if (!cleanTicket.startsWith('cortex_ticket_') || cleanTicket.length > 128 || cleanLicenseKey.length > 128) {
+            return res.status(400).json({ success: false, error: 'Invalid ticket or license_key format' });
         }
 
         cleanExpired();
 
-        const claimInfo = claimTickets.get(ticket);
+        const claimInfo = claimTickets.get(cleanTicket);
         if (!claimInfo) {
             return res.status(404).json({ success: false, error: 'Ticket not found or has expired. Please authorize again.' });
         }
 
-        if (claimInfo.licenseKey !== license_key.trim()) {
+        if (!timingSafeStringEqual(claimInfo.licenseKey, cleanLicenseKey)) {
             return res.status(403).json({ success: false, error: 'Ticket does not match the provided license key.' });
         }
 
+        const claimLicenseCheck = await validateLicense(cleanLicenseKey);
+        if (!claimLicenseCheck.valid) {
+            claimTickets.delete(cleanTicket);
+            return res.status(403).json({ success: false, error: claimLicenseCheck.error || 'License is no longer active.' });
+        }
+
         // Single-use: Burn the ticket immediately!
-        claimTickets.delete(ticket);
+        claimTickets.delete(cleanTicket);
 
         return res.json({
             success: true,
@@ -479,6 +635,8 @@ oauthRouter.post('/claim', async (req: Request, res: Response) => {
             accountName: claimInfo.accountName,
             accountEmail: claimInfo.accountEmail,
             cloudId: claimInfo.metadata?.cloudId || claimInfo.accountId,
+            teamId: claimInfo.metadata?.teamId || undefined,
+            teamName: claimInfo.metadata?.teamName || undefined,
             signingSecret: claimInfo.signingSecret || null,
             metadata: claimInfo.metadata || {}
         });
@@ -489,19 +647,24 @@ oauthRouter.post('/claim', async (req: Request, res: Response) => {
 });
 
 // 4. POST /api/oauth/disconnect (Called when client disconnects tool)
-oauthRouter.post('/disconnect', async (req: Request, res: Response) => {
+router.post('/disconnect', async (req: Request, res: Response) => {
     try {
-        const { license_key, provider } = req.body;
-        if (!license_key || !provider) {
+        const { license_key, provider } = req.body ?? {};
+        if (typeof license_key !== 'string' || typeof provider !== 'string' || !license_key.trim() || !provider.trim()) {
             return res.status(400).json({ success: false, error: 'license_key and provider are required' });
         }
 
-        await pool.query(
+        const cleanProvider = provider.trim().toLowerCase();
+        if (!isSupportedProvider(cleanProvider)) {
+            return res.status(400).json({ success: false, error: `Unsupported provider: ${cleanProvider}` });
+        }
+
+        await queryFn(
             'UPDATE client_connectors SET status = "disconnected", updated_at = CURRENT_TIMESTAMP WHERE license_key = ? AND provider = ?',
-            [license_key.trim(), provider]
+            [license_key.trim(), cleanProvider]
         );
 
-        return res.json({ success: true, message: `Disconnected ${provider} for license` });
+        return res.json({ success: true, message: `Disconnected ${cleanProvider} for license` });
     } catch (err: any) {
         console.error('[OAuthBroker] Disconnect error:', err);
         return res.status(500).json({ success: false, error: err?.message });
@@ -509,41 +672,48 @@ oauthRouter.post('/disconnect', async (req: Request, res: Response) => {
 });
 
 // 4.5. POST /api/oauth/client-webhook (Client registers or overwrites active tunnel/webhook URL)
-oauthRouter.post('/client-webhook', async (req: Request, res: Response) => {
+router.post('/client-webhook', async (req: Request, res: Response) => {
     try {
-        const { license_key, webhook_url, provider, account_id } = req.body;
-        if (!license_key || !webhook_url) {
+        const { license_key, webhook_url, provider, account_id } = req.body ?? {};
+        if (typeof license_key !== 'string' || typeof webhook_url !== 'string' || !license_key.trim() || !webhook_url.trim()) {
             return res.status(400).json({ success: false, error: 'license_key and webhook_url are required' });
         }
 
-        const cleanUrl = String(webhook_url).trim().replace(/\/+$/, '');
-
-        // Verify valid active license
-        const [licenses] = await pool.query<RowDataPacket[]>(
-            'SELECT id, status FROM licenses WHERE license_key = ?',
-            [license_key.trim()]
-        );
-        if (!licenses || licenses.length === 0) {
-            return res.status(404).json({ success: false, error: 'License key not found' });
+        const cleanUrl = validateWebhookUrl(webhook_url);
+        if (!cleanUrl) {
+            return res.status(400).json({ success: false, error: 'Invalid webhook_url: must be an https:// URL (or http://localhost)' });
         }
 
-        if (provider) {
-            await pool.query(
+        const cleanProvider = typeof provider === 'string' && provider.trim() ? provider.trim().toLowerCase() : '';
+        if (cleanProvider && !isSupportedProvider(cleanProvider)) {
+            return res.status(400).json({ success: false, error: `Unsupported provider: ${cleanProvider}` });
+        }
+
+        const cleanAccountId = typeof account_id === 'string' ? account_id.trim().slice(0, 255) : '';
+
+        // Verify valid active, non-expired license
+        const licenseCheck = await validateLicense(license_key.trim());
+        if (!licenseCheck.valid) {
+            return res.status(403).json({ success: false, error: licenseCheck.error || 'Invalid or expired license key' });
+        }
+
+        if (cleanProvider) {
+            await queryFn(
                 `UPDATE client_connectors 
                  SET webhook_url = ?, 
                      account_id = COALESCE(NULLIF(?, ''), account_id),
                      updated_at = CURRENT_TIMESTAMP 
                  WHERE license_key = ? AND provider = ?`,
-                [cleanUrl, account_id || '', license_key.trim(), provider]
+                [cleanUrl, cleanAccountId, license_key.trim(), cleanProvider]
             );
         } else {
-            await pool.query(
+            await queryFn(
                 'UPDATE client_connectors SET webhook_url = ?, updated_at = CURRENT_TIMESTAMP WHERE license_key = ?',
                 [cleanUrl, license_key.trim()]
             );
         }
 
-        console.log(`[OAuthBroker] Overwrote client webhook URL for license ${license_key} (${provider || 'all'}): ${cleanUrl}`);
+        console.log(`[OAuthBroker] Overwrote client webhook URL for license ${license_key.trim()} (${cleanProvider || 'all'}): ${cleanUrl}`);
         return res.json({ success: true, message: 'Client webhook URL updated successfully', webhook_url: cleanUrl });
     } catch (err: any) {
         console.error('[OAuthBroker] Error updating client webhook:', err);
@@ -553,7 +723,7 @@ oauthRouter.post('/client-webhook', async (req: Request, res: Response) => {
 
 
 // 5. POST /api/oauth/:provider/refresh (Token rotation for background operations & continuous sync)
-oauthRouter.post('/:provider/refresh', async (req: Request, res: Response) => {
+router.post('/:provider/refresh', async (req: Request, res: Response) => {
     try {
         const provider = req.params.provider as 'github' | 'slack' | 'jira';
         const { license_key, refresh_token } = req.body;
@@ -649,20 +819,57 @@ oauthRouter.post('/:provider/refresh', async (req: Request, res: Response) => {
     }
 });
 
+    return router;
+}
+
+export const oauthRouter = createOAuthRouter();
+
+function escapeBridgeHtml(str: string): string {
+    return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 // Bridge HTML renderer for popup / browser redirection
 function renderBridgeHtml(
     res: Response,
     opts: { success: boolean; provider: string; ticket?: string; accountName?: string; error?: string; returnUrl: string }
 ) {
     const { success, provider, ticket, accountName, error, returnUrl } = opts;
-    const cleanProvider = (provider || '').toUpperCase();
+    const cleanProvider = escapeBridgeHtml((provider || '').toUpperCase());
+    const safeAccountName = escapeBridgeHtml(accountName || '');
+    const safeError = escapeBridgeHtml(error || 'An error occurred during authorization.');
+    const safeReturnUrl = sanitizeReturnUrl(returnUrl);
+    const targetOrigin = new URL(safeReturnUrl).origin;
+    const nonce = crypto.randomBytes(16).toString('base64');
+
+    res.setHeader(
+        'Content-Security-Policy',
+        `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+
+    const scriptPayload = safeJsonForScript({
+        type: success ? 'CORTEX_OAUTH_TICKET' : 'CORTEX_OAUTH_ERROR',
+        provider: provider || '',
+        ticket: ticket || '',
+        error: error || ''
+    });
 
     return res.send(`
         <!DOCTYPE html>
         <html>
         <head>
+            <meta charset="utf-8">
+            <meta name="referrer" content="no-referrer">
             <title>${success ? `${cleanProvider} Connected` : 'Connection Failed'}</title>
-            <style>
+            <style nonce="${nonce}">
                 body {
                     background: #090d16;
                     color: #f8fafc;
@@ -711,28 +918,37 @@ function renderBridgeHtml(
             <div class="card">
                 <div class="icon">${success ? '✓' : '✕'}</div>
                 <h2>${success ? `${cleanProvider} Authorized!` : 'Authorization Failed'}</h2>
-                <p>${success ? `Successfully authorized ${accountName || cleanProvider}. Returning to Cortex...` : (error || 'An error occurred during authorization.')}</p>
-                <button class="btn" onclick="proceed()">Return to App</button>
+                <p>${success ? `Successfully authorized ${safeAccountName || cleanProvider}. Returning to Cortex...` : safeError}</p>
+                <button class="btn" id="btn-return-app" type="button">Return to App</button>
             </div>
-            <script>
-                function proceed() {
-                    if (window.opener) {
-                        window.opener.postMessage({
-                            type: '${success ? 'CORTEX_OAUTH_TICKET' : 'CORTEX_OAUTH_ERROR'}',
-                            provider: '${provider}',
-                            ticket: '${ticket || ''}',
-                            error: '${error || ''}'
-                        }, '*');
-                        window.close();
-                    } else {
-                        const target = new URL('${returnUrl}');
-                        ${success ? `target.searchParams.set('claim_ticket', '${ticket || ''}');` : ''}
-                        target.searchParams.set('provider', '${provider}');
-                        ${error ? `target.searchParams.set('error', '${encodeURIComponent(error)}');` : ''}
-                        window.location.href = target.toString();
+            <script nonce="${nonce}">
+                (function () {
+                    const payload = ${scriptPayload};
+                    const safeReturnUrl = ${safeJsonForScript(safeReturnUrl)};
+                    const targetOrigin = ${safeJsonForScript(targetOrigin)};
+                    const isSuccess = ${safeJsonForScript(success)};
+
+                    function proceed() {
+                        if (window.opener) {
+                            window.opener.postMessage(payload, targetOrigin);
+                            window.close();
+                        } else {
+                            const target = new URL(safeReturnUrl);
+                            if (isSuccess && payload.ticket) {
+                                target.searchParams.set('claim_ticket', payload.ticket);
+                            }
+                            target.searchParams.set('provider', payload.provider);
+                            if (payload.error) {
+                                target.searchParams.set('error', payload.error);
+                            }
+                            window.location.href = target.toString();
+                        }
                     }
-                }
-                setTimeout(proceed, 1000);
+
+                    const btn = document.getElementById('btn-return-app');
+                    if (btn) btn.addEventListener('click', proceed);
+                    setTimeout(proceed, 1000);
+                })();
             </script>
         </body>
         </html>

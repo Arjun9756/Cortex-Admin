@@ -10,6 +10,7 @@
     "dev": "tsx src/server.ts",
     "build": "tsc --noEmit",
     "start": "tsx src/server.ts",
+    "test": "tsx --test tests/**/*.test.ts",
     "migrate:clients": "tsx scripts/migrate-clients.ts"
   },
   "dependencies": {

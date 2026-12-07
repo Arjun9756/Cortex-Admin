@@ -148,7 +148,7 @@ export async function initDatabase() {
                 id VARCHAR(32) PRIMARY KEY,
                 client_id VARCHAR(32) NOT NULL,
                 license_key VARCHAR(68) NOT NULL,
-                provider ENUM('github', 'slack', 'jira') NOT NULL,
+                provider ENUM('github', 'slack', 'jira', 'clickup') NOT NULL,
                 status ENUM('connected', 'disconnected', 'needs_reauth') DEFAULT 'connected',
                 account_name VARCHAR(255),
                 account_email VARCHAR(255),
@@ -162,6 +162,13 @@ export async function initDatabase() {
                 INDEX idx_client_id (client_id)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
         `);
+
+        // Ensure existing deployments expand provider ENUM to include 'clickup'
+        try {
+            await connection.query(`ALTER TABLE client_connectors MODIFY COLUMN provider ENUM('github', 'slack', 'jira', 'clickup') NOT NULL`);
+        } catch {
+            // already up-to-date or unsupported in current engine state
+        }
 
         try {
             await connection.query('ALTER TABLE client_connectors ADD COLUMN webhook_url VARCHAR(500) NULL AFTER scopes');

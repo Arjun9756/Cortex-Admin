@@ -41,6 +41,8 @@ const env = {
     SLACK_SIGNING_SECRET: process.env.SLACK_SIGNING_SECRET || process.env.SLACK_SECRET || '',
     JIRA_CLIENT_ID: process.env.JIRA_CLIENT_ID || '',
     JIRA_CLIENT_SECRET: process.env.JIRA_CLIENT_SECRET || '',
+    CLICKUP_CLIENT_ID: process.env.CLICKUP_CLIENT_ID || '',
+    CLICKUP_CLIENT_SECRET: process.env.CLICKUP_CLIENT_SECRET || '',
     ADMIN_PUBLIC_URL: (process.env.ADMIN_PUBLIC_URL && !process.env.ADMIN_PUBLIC_URL.includes('cortex-admin-two.vercel.app'))
         ? process.env.ADMIN_PUBLIC_URL.trim()
         : 'https://admin.cortexco.in',

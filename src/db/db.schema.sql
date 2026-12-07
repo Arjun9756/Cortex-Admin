@@ -57,7 +57,7 @@ create table client_connectors(
     id varchar(32) primary key,
     client_id varchar(32) not null,
     license_key varchar(68) not null,
-    provider enum('github', 'slack', 'jira') not null,
+    provider enum('github', 'slack', 'jira', 'clickup') not null,
     status enum('connected', 'disconnected', 'needs_reauth') default 'connected',
     account_name varchar(255),
     account_email varchar(255),
