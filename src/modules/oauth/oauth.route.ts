@@ -209,8 +209,8 @@ router.get('/connectors', requireAdmin, async (req: Request, res: Response) => {
     }
 });
 
-// 1. GET /api/oauth/:provider/authorize
-router.get('/:provider/authorize', async (req: Request, res: Response) => {
+// 1. GET /api/oauth/:provider/authorize (and /start alias)
+router.get(['/:provider/authorize', '/:provider/start'], async (req: Request, res: Response) => {
     try {
         const rawProvider = String(req.params.provider || '').toLowerCase();
         if (!isSupportedProvider(rawProvider)) {
@@ -843,7 +843,8 @@ function renderBridgeHtml(
     const safeAccountName = escapeBridgeHtml(accountName || '');
     const safeError = escapeBridgeHtml(error || 'An error occurred during authorization.');
     const safeReturnUrl = sanitizeReturnUrl(returnUrl);
-    const targetOrigin = new URL(safeReturnUrl).origin;
+    const hasExplicitReturnUrl = Boolean(returnUrl && returnUrl !== 'http://localhost:5173');
+    const targetOrigin = hasExplicitReturnUrl ? new URL(safeReturnUrl).origin : '*';
     const nonce = crypto.randomBytes(16).toString('base64');
 
     res.setHeader(
