@@ -74,8 +74,9 @@ app.get(['/favicon.ico', '/favicon.png'], (req: Request, res: Response) => {
     }
 });
 
-// Cache-busting: Disable browser caching for admin control plane assets so updates apply immediately
+// Cache-busting & strict noindex: Admin control plane must never be indexed by search engines
 app.use((req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
