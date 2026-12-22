@@ -207,7 +207,7 @@ kbd {
 .sb-wave {
     opacity: 0;
     transform-origin: 385px 359px;
-    animation: sbCenterWave 2s cubic-bezier(0.3, 0.6, 0.4, 1) var(--wd, 0s) infinite;
+    animation: sbCenterWave 2.8s cubic-bezier(0.3, 0.6, 0.4, 1) var(--wd, 0s) infinite;
 }
 
 @keyframes sbCenterWave {
@@ -215,8 +215,12 @@ kbd {
         opacity: 0;
         transform: translateX(0) scaleY(0.5);
     }
-    25% {
+    8% {
         opacity: 0.9;
+    }
+    28% {
+        opacity: 0;
+        transform: translateX(70px) scaleY(1.25);
     }
     100% {
         opacity: 0;
