@@ -207,7 +207,7 @@ kbd {
 .sb-wave {
     opacity: 0;
     transform-origin: 385px 359px;
-    animation: sbCenterWave 1.4s cubic-bezier(0.3, 0.6, 0.4, 1) var(--wd, 0s) infinite;
+    animation: sbCenterWave 2s cubic-bezier(0.3, 0.6, 0.4, 1) var(--wd, 0s) infinite;
 }
 
 @keyframes sbCenterWave {
@@ -242,7 +242,7 @@ kbd {
     pointer-events: none;
 }
 .splash-inner {
-    width: min(460px, 84vw);
+    width: min(580px, 88vw);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -274,7 +274,7 @@ kbd {
 @keyframes cxWave { 0% { opacity: 0; transform: translateX(0) scaleY(0.4); } 25% { opacity: 0.7; } 100% { opacity: 0; transform: translateX(160px) scaleY(1.4); } }
 @keyframes cxPipe { from { opacity: 0; transform: scaleY(0); } to { opacity: 0.45; transform: none; } }
 @keyframes cxName { from { opacity: 0; transform: translateX(-80px); } to { opacity: 1; transform: none; } }
-@keyframes cxTag { from { opacity: 0; transform: translateY(-14px); } to { opacity: 0.75; transform: none; } }
+@keyframes cxTag { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
 
 .sb-ws-text {
     min-width: 0;
