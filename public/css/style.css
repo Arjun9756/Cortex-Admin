@@ -259,7 +259,7 @@ kbd {
     font-family: Manrope, system-ui, -apple-system, sans-serif;
     overflow: visible;
 }
-.cx .p, .cx .dot, .cx .wave, .cx .pipe, .cx .name, .cx .tag {
+.cx .p, .cx .dot, .cx .wave, .cx .pipe, .cx .name, .cx .cx-tag {
     opacity: 0;
     will-change: transform, opacity;
 }
@@ -272,7 +272,7 @@ kbd {
 .cx .wave { animation: cxWave 0.65s cubic-bezier(0.3, 0.6, 0.4, 1) var(--d) both; transform-origin: 380px 359px; }
 .cx .pipe { animation: cxPipe 0.4s cubic-bezier(0.22, 1, 0.36, 1) 1.5s both; }
 .cx .name { animation: cxName 0.65s cubic-bezier(0.22, 1, 0.36, 1) 1.68s both; }
-.cx .tag { animation: cxTag 0.55s ease-out 2.02s both; }
+.cx .cx-tag { animation: cxTag 0.55s ease-out 2.02s both; font-size: 48px; }
 @keyframes cxP { from { opacity: 0; transform: translate(var(--x), var(--y)) scale(0.85); } to { opacity: 1; transform: none; } }
 @keyframes cxDot { from { opacity: 0; transform: scale(0); } to { opacity: 1; transform: none; } }
 @keyframes cxWave { 0% { opacity: 0; transform: translateX(0) scaleY(0.4); } 25% { opacity: 0.7; } 100% { opacity: 0; transform: translateX(160px) scaleY(1.4); } }

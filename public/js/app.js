@@ -6189,7 +6189,7 @@
             if (!document.documentElement.classList.contains('splash-active')) {
                 splash.remove();
             } else {
-                try { sessionStorage.setItem('cortex_splash_seen_v5', '1'); } catch (_) {}
+                try { sessionStorage.setItem('cortex_splash_seen_v6', '1'); } catch (_) {}
                 setTimeout(() => {
                     document.documentElement.classList.remove('splash-active');
                     splash.classList.add('hidden');
