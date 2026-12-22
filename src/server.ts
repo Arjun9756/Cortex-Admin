@@ -65,7 +65,7 @@ const publicPath = resolvePublicPath();
 
 // Serve official CortexCo SVG mark for browser tab favicon
 app.get(['/favicon.ico', '/favicon.png', '/favicon.svg'], (req: Request, res: Response) => {
-    const faviconPath = path.join(publicPath, 'assets', 'cortexco_logo.svg');
+    const faviconPath = path.join(publicPath, 'assets', 'cortexco_favicon.svg');
     if (fs.existsSync(faviconPath)) {
         res.setHeader('Content-Type', 'image/svg+xml');
         res.setHeader('Cache-Control', 'public, max-age=86400');

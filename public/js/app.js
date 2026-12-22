@@ -6198,14 +6198,14 @@
     async function init() {
         const splash = document.getElementById('cortex-startup-splash');
         if (splash) {
-            if (sessionStorage.getItem('cortex_splash_seen') === '1') {
+            if (sessionStorage.getItem('cortex_splash_seen_v3') === '1') {
                 splash.remove();
             } else {
-                sessionStorage.setItem('cortex_splash_seen', '1');
+                sessionStorage.setItem('cortex_splash_seen_v3', '1');
                 setTimeout(() => {
                     splash.classList.add('hidden');
-                    setTimeout(() => splash.remove(), 500);
-                }, 1900);
+                    setTimeout(() => splash.remove(), 550);
+                }, 3600);
             }
         }
 
