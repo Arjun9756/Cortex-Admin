@@ -204,7 +204,49 @@ kbd {
     flex: none;
     border: none;
     background: transparent;
-    filter: drop-shadow(0 2px 8px rgba(47, 140, 255, 0.35));
+    filter: brightness(0) invert(1) drop-shadow(0 2px 8px rgba(47, 140, 255, 0.35));
+    animation: sbLogoWave 1.03s ease-in-out infinite;
+}
+
+@keyframes sbLogoWave {
+    0%, 100% {
+        transform: scale(1);
+        filter: brightness(0) invert(1) drop-shadow(0 2px 6px rgba(47, 140, 255, 0.3));
+    }
+    50% {
+        transform: scale(1.06);
+        filter: brightness(0) invert(1) drop-shadow(0 0 12px rgba(96, 165, 250, 0.75));
+    }
+}
+
+/* Startup Animation Splash */
+.cortex-startup-splash {
+    position: fixed;
+    inset: 0;
+    z-index: 99999;
+    background: #090d16;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 1;
+    transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.45s;
+}
+.cortex-startup-splash.hidden {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+.splash-inner {
+    width: min(420px, 82vw);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.splash-svg-logo {
+    width: 100%;
+    height: auto;
+    display: block;
+    filter: brightness(0) invert(1);
 }
 
 .sb-ws-text {

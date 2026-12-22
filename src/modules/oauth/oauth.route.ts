@@ -5,6 +5,7 @@ import env from '../../config/env.config.js';
 import { RowDataPacket } from 'mysql2';
 import { snowflake } from '../../utils/SnowFlakeIdGenerator.js';
 import { requireAdmin } from '../../middleware/auth.middleware.js';
+import { handleServerError } from '../../utils/safeError.js';
 import { buildClickUpAuthorizeUrl, exchangeClickUpCode } from './providers/clickup.provider.js';
 
 export type OAuthProvider = 'github' | 'slack' | 'jira' | 'clickup';
@@ -205,7 +206,7 @@ router.get('/connectors', requireAdmin, async (req: Request, res: Response) => {
         `);
         return res.json({ success: true, data: rows });
     } catch (err: any) {
-        return res.status(500).json({ success: false, error: err.message });
+        return handleServerError(res, 'OAuthBroker:connectors', err, 'Failed to load connectors.');
     }
 });
 
@@ -279,8 +280,7 @@ router.get(['/:provider/authorize', '/:provider/start'], async (req: Request, re
 
         return res.redirect(redirectUrl);
     } catch (err: any) {
-        console.error('[OAuthBroker] Authorize error:', err);
-        return res.status(500).json({ success: false, error: err?.message });
+        return handleServerError(res, 'OAuthBroker:authorize', err, 'Failed to initiate OAuth authorization.');
     }
 });
 
@@ -641,8 +641,7 @@ router.post('/claim', async (req: Request, res: Response) => {
             metadata: claimInfo.metadata || {}
         });
     } catch (err: any) {
-        console.error('[OAuthBroker] Claim error:', err);
-        return res.status(500).json({ success: false, error: err?.message });
+        return handleServerError(res, 'OAuthBroker:claim', err, 'Failed to claim OAuth ticket.');
     }
 });
 
@@ -666,8 +665,7 @@ router.post('/disconnect', async (req: Request, res: Response) => {
 
         return res.json({ success: true, message: `Disconnected ${cleanProvider} for license` });
     } catch (err: any) {
-        console.error('[OAuthBroker] Disconnect error:', err);
-        return res.status(500).json({ success: false, error: err?.message });
+        return handleServerError(res, 'OAuthBroker:disconnect', err, 'Failed to disconnect provider.');
     }
 });
 
@@ -716,8 +714,7 @@ router.post('/client-webhook', async (req: Request, res: Response) => {
         console.log(`[OAuthBroker] Overwrote client webhook URL for license ${license_key.trim()} (${cleanProvider || 'all'}): ${cleanUrl}`);
         return res.json({ success: true, message: 'Client webhook URL updated successfully', webhook_url: cleanUrl });
     } catch (err: any) {
-        console.error('[OAuthBroker] Error updating client webhook:', err);
-        return res.status(500).json({ success: false, error: err?.message });
+        return handleServerError(res, 'OAuthBroker:client-webhook', err, 'Failed to update client webhook URL.');
     }
 });
 
@@ -814,8 +811,7 @@ router.post('/:provider/refresh', async (req: Request, res: Response) => {
 
         return res.status(400).json({ success: false, error: `Provider ${provider} does not support broker token refresh` });
     } catch (err: any) {
-        console.error('[OAuthBroker] Refresh error:', err);
-        return res.status(500).json({ success: false, error: err?.message });
+        return handleServerError(res, 'OAuthBroker:refresh', err, 'Failed to refresh OAuth token.');
     }
 });
 

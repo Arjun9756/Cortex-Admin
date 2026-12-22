@@ -378,6 +378,29 @@ test('E2E ClickUp OAuth HTTP flow: license check -> authorize -> callback (XSS-s
         assert.equal(xssHtml.includes('<script>alert(1)</script>'), false);
         assert.ok(xssHtml.includes('&lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;'));
         assert.ok(dbCallCount >= 4);
+
+        // 8. Verify exact OAuth scopes for GitHub, Slack, and Jira
+        process.env.GITHUB_CLIENT_ID = 'gh_cid';
+        process.env.SLACK_CLIENT_ID = 'sl_cid';
+        process.env.JIRA_CLIENT_ID = 'jr_cid';
+
+        const ghRes = await originalFetch(`${baseUrl}/api/oauth/github/authorize?license_key=VALID-LIC-001`, { redirect: 'manual' });
+        assert.equal(ghRes.status, 302);
+        assert.equal(new URL(ghRes.headers.get('location')!).searchParams.get('scope'), 'repo read:org user:email read:user');
+
+        const slRes = await originalFetch(`${baseUrl}/api/oauth/slack/authorize?license_key=VALID-LIC-001`, { redirect: 'manual' });
+        assert.equal(slRes.status, 302);
+        assert.equal(
+            new URL(slRes.headers.get('location')!).searchParams.get('scope'),
+            'channels:read,channels:join,channels:history,groups:read,groups:history,users:read,users:read.email,team:read'
+        );
+
+        const jrRes = await originalFetch(`${baseUrl}/api/oauth/jira/authorize?license_key=VALID-LIC-001`, { redirect: 'manual' });
+        assert.equal(jrRes.status, 302);
+        assert.equal(
+            new URL(jrRes.headers.get('location')!).searchParams.get('scope'),
+            'read:jira-work read:jira-user manage:jira-webhook offline_access read:me'
+        );
     } finally {
         server.closeAllConnections();
         server.close();

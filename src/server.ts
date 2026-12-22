@@ -2,6 +2,7 @@ import express, { Request, Response, NextFunction } from 'express';
 import path from 'path';
 import fs from 'fs';
 import env from './config/env.config.js';
+import { handleServerError } from './utils/safeError.js';
 import { initDatabase } from './db/db.init.js';
 import { startDatabaseKeepalive, getDatabaseKeepaliveStatus } from './config/db.config.js';
 
@@ -62,11 +63,11 @@ function resolvePublicPath(): string {
 
 const publicPath = resolvePublicPath();
 
-// Serve official transparent CortexCo mark for browser tab favicon
-app.get(['/favicon.ico', '/favicon.png'], (req: Request, res: Response) => {
-    const faviconPath = path.join(publicPath, 'assets', 'cortexco-mark-clean.png');
+// Serve official CortexCo SVG mark for browser tab favicon
+app.get(['/favicon.ico', '/favicon.png', '/favicon.svg'], (req: Request, res: Response) => {
+    const faviconPath = path.join(publicPath, 'assets', 'cortexco_logo.svg');
     if (fs.existsSync(faviconPath)) {
-        res.setHeader('Content-Type', 'image/png');
+        res.setHeader('Content-Type', 'image/svg+xml');
         res.setHeader('Cache-Control', 'public, max-age=86400');
         res.sendFile(faviconPath);
     } else {
@@ -113,11 +114,7 @@ app.use(['/api/clients', '/api/license', '/api/admin', '/api/analytics', '/api/o
         await ensureDatabaseReady();
         next();
     } catch (err: any) {
-        res.status(500).json({
-            success: false,
-            message: 'Database connection failed',
-            error: err.message
-        });
+        return handleServerError(res, 'Database:PreFlight', err, 'Service temporarily unavailable. Please try again later.');
     }
 });
 
