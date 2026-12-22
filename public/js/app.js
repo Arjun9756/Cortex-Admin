@@ -747,32 +747,20 @@
                 <p>We are reaching out from CortexCo regarding your workspace infrastructure, cryptographic licenses, and account operations.</p>
                 <p>Please let us know if you need assistance with license quota allocations, motherboard device bindings, or system telemetry.</p>
                 <br>
-                <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 28px 0 20px 0;">
+                <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0 18px 0;">
                 <table cellpadding="0" cellspacing="0" border="0" style="border-collapse: collapse; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     <tr>
-                        <td style="vertical-align: middle; padding-right: 14px;">
-                            <img src="/assets/cortexco-logo-200.png" alt="CortexCo" width="68" height="68" style="display: block; width: 68px; height: 68px; border-radius: 50%; object-fit: cover;">
+                        <td style="vertical-align: middle; padding-right: 16px;">
+                            <img src="/assets/cortexco_logo.svg" alt="CortexCo" width="64" height="64" style="display: block; width: 64px; height: 64px; border: 0;">
                         </td>
-                        <td style="border-left: 2px solid #4f6ef7; width: 2px; padding: 0; height: 72px;"></td>
-                        <td style="vertical-align: middle; padding-left: 14px;">
-                            <div style="font-size: 18px; font-weight: 800; color: #0f172a; line-height: 1.2;">
-                                Support Team
-                            </div>
-                            <div style="font-size: 15px; font-weight: 700; color: #111827; margin-top: 2px; line-height: 1.2;">
-                                Cortex<span style="color: #2f8cff;">C</span><span style="color: #8a4dff;">o</span>
-                            </div>
-                            <div style="font-size: 10px; font-weight: 700; letter-spacing: 1.5px; color: #6b7280; text-transform: uppercase; margin-top: 3px; line-height: 1;">
-                                ENGINEERING INTELLIGENCE
-                            </div>
-                            <div style="margin-top: 6px; font-size: 13px; line-height: 1;">
-                                <a href="https://cortexco.in" target="_blank" style="color: #2563eb; text-decoration: none; font-weight: 500;">cortexco.in</a>
-                                <span style="color: #cbd5e1; margin: 0 8px;">|</span>
-                                <a href="mailto:support@cortexco.in" style="color: #2563eb; text-decoration: none; font-weight: 500;">support@cortexco.in</a>
-                            </div>
+                        <td style="border-left: 2px solid #4f46e5; width: 2px; padding: 0;"></td>
+                        <td style="vertical-align: middle; padding-left: 16px;">
+                            <div style="font-size: 16px; font-weight: 700; color: #0f172a; line-height: 1.3;">Team CortexCo</div>
+                            <div style="font-size: 13px; line-height: 1.4; margin-top: 2px;"><a href="mailto:support@cortexco.in" style="color: #4f46e5; text-decoration: none;">support@cortexco.in</a></div>
+                            <div style="font-size: 12.5px; font-weight: 600; color: #0f172a; line-height: 1.4; margin-top: 4px;">Engineering Intelligence <span style="color: #4f46e5; margin: 0 4px;">|</span> <a href="https://cortexco.in" target="_blank" style="color: #4f46e5; text-decoration: none; font-weight: 600;">cortexco.in</a></div>
                         </td>
                     </tr>
                 </table>
-                <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0 14px 0;">
                 <p style="font-size: 12px; color: #6b7280; line-height: 1.5; margin: 0;">
                     Need help? Reply to this email or write to <a href="mailto:support@cortexco.in" style="color: #2563eb; text-decoration: underline;">support@cortexco.in</a> and our team will get back to you as soon as possible.
                 </p>
@@ -6198,11 +6186,12 @@
     async function init() {
         const splash = document.getElementById('cortex-startup-splash');
         if (splash) {
-            if (sessionStorage.getItem('cortex_splash_seen_v3') === '1') {
+            if (!document.documentElement.classList.contains('splash-active')) {
                 splash.remove();
             } else {
-                sessionStorage.setItem('cortex_splash_seen_v3', '1');
+                try { sessionStorage.setItem('cortex_splash_seen_v4', '1'); } catch (_) {}
                 setTimeout(() => {
+                    document.documentElement.classList.remove('splash-active');
                     splash.classList.add('hidden');
                     setTimeout(() => splash.remove(), 550);
                 }, 3600);
