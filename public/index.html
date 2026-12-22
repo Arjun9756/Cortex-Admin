@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/css/style.css?v=5.1.5">
+    <link rel="stylesheet" href="/css/style.css?v=5.1.6">
     <style>
         #cortex-startup-splash {
             position: fixed;
@@ -31,7 +31,7 @@
     </style>
     <script>
         try {
-            if (sessionStorage.getItem('cortex_splash_seen_v4') !== '1') {
+            if (sessionStorage.getItem('cortex_splash_seen_v5') !== '1') {
                 document.documentElement.classList.add('splash-active');
             }
         } catch (e) {}
@@ -41,7 +41,7 @@
     <!-- Startup Animation Splash (inline cortexco_animation_footer_logo.svg, plays once per session) -->
     <div id="cortex-startup-splash" class="cortex-startup-splash" aria-hidden="true">
         <div class="splash-inner">
-            <svg xmlns="http://www.w3.org/2000/svg" class="cx cx-dark splash-svg-logo" width="925" height="280" viewBox="230 215 925 280" role="img" aria-label="CortexCo, Engineering Intelligence">
+            <svg xmlns="http://www.w3.org/2000/svg" class="cx cx-dark splash-svg-logo" width="1040" height="290" viewBox="230 215 1040 290" role="img" aria-label="CortexCo, Engineering Intelligence">
                 <g fill="currentColor">
                     <path class="p" style="--d:.05s;--x:30px;--y:-50px" d="M370.5 229.5L372 283.2Q376 312 408 317.5Q420 318 431.2 312.2L473 286.8Q462 267 447.5 257.5L411.5 278.8L409.5 236.5Q392 229 370.5 229.5Z"/>
                     <path class="p" style="--d:.13s;--x:-30px;--y:-50px" d="M361.8 229.5Q342 229 323 236.2L324 277L284.8 258Q270 270 259.5 287.2L304.2 311.5Q316 317 327 316.2Q358 312 362.8 282Z"/>
@@ -56,10 +56,10 @@
                 </g>
                 <circle class="dot" cx="366.25" cy="354.5" r="15" fill="#4a4a4a" stroke="#f1f0ee" stroke-width="5"/>
                 <rect class="pipe" x="545" y="262" width="6" height="186" rx="3" fill="currentColor"/>
-                <svg x="560" y="215" width="600" height="280" viewBox="560 215 600 280">
+                <svg x="560" y="215" width="700" height="290" viewBox="560 215 700 290">
                     <g fill="currentColor">
-                        <text class="name" x="588" y="370" font-size="112" font-weight="700" textLength="540" lengthAdjust="spacingAndGlyphs">CortexCo</text>
-                        <text class="tag" x="588" y="440" font-size="52" font-weight="600" textLength="552" lengthAdjust="spacingAndGlyphs">Engineering Intelligence</text>
+                        <text class="name" x="588" y="370" font-size="112" font-weight="700" letter-spacing="1">CortexCo</text>
+                        <text class="tag" x="588" y="440" font-size="48" font-weight="600" letter-spacing="1.2">Engineering Intelligence</text>
                     </g>
                 </svg>
             </svg>
