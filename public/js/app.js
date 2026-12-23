@@ -609,7 +609,7 @@
     }
 
     function switchTab(tabId) {
-        const validTabs = ['dashboard', 'licenses', 'devices', 'telemetry', 'clients', 'broadcasts', 'support-mail', 'admins'];
+        const validTabs = ['dashboard', 'licenses', 'devices', 'telemetry', 'clients', 'broadcasts', 'support-mail', 'compliance', 'admins'];
         if (!tabId || !validTabs.includes(tabId)) tabId = 'dashboard';
         state.currentTab = tabId;
 
@@ -653,6 +653,7 @@
                 clients: 'Client Organizations',
                 broadcasts: 'Notifications & Dispatch',
                 'support-mail': 'Support Mail & Delivery',
+                compliance: 'Terms & Compliance',
                 admins: 'Team & Security'
             };
             breadcrumbEl.textContent = titles[tabId] || 'Control Plane';
@@ -668,6 +669,9 @@
         }
         if (tabId === 'admins') {
             loadAdminsTab();
+        }
+        if (tabId === 'compliance') {
+            loadComplianceTab();
         }
         if (tabId === 'broadcasts') {
             checkResendStatus();
@@ -5403,6 +5407,7 @@
             { section: 'Navigation', label: 'Telemetry Audit Stream', meta: 'Tab 5', action: () => switchTab('telemetry') },
             { section: 'Navigation', label: 'Broadcasts & Segments', meta: 'Resend', action: () => switchTab('broadcasts') },
             { section: 'Navigation', label: 'Support 1-to-1 Mail', meta: 'Resend', action: () => switchTab('support-mail') },
+            { section: 'Navigation', label: 'Terms & Compliance', meta: 'EULA v2027-01-01', action: () => switchTab('compliance') },
             { section: 'Navigation', label: 'Team & Security Control', meta: 'Admins & Rate Limit', action: () => switchTab('admins') },
             { section: 'Quick Actions', label: 'Issue New Cryptographic License', meta: 'Create Key', action: () => openIssueModal() },
             { section: 'Quick Actions', label: 'Register Client Organization', meta: 'New Client', action: () => { const m = document.getElementById('modal-add-client'); if (m) m.classList.add('open'); } },
@@ -6393,9 +6398,246 @@
         }
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // TERMS & COMPLIANCE (Maps to cortexco.in/terms v2027-01-01)
+    // ─────────────────────────────────────────────────────────────────────────
+    const complianceState = {
+        windowHours: 720,
+        data: null,
+        clientsById: new Map()
+    };
+
+    function formatIsoDateInput(val) {
+        if (!val) return '';
+        const d = new Date(val);
+        if (isNaN(d.getTime())) return '';
+        return d.toISOString().slice(0, 10);
+    }
+
+    function setComplianceWindow(hours) {
+        complianceState.windowHours = Number(hours) || 720;
+        document.querySelectorAll('#compliance-range-switcher .range-btn').forEach(btn => {
+            btn.classList.toggle('active', Number(btn.getAttribute('data-hours')) === complianceState.windowHours);
+        });
+        loadComplianceTab();
+    }
+
+    async function loadComplianceTab() {
+        const res = await apiRequest(`/api/compliance/overview?hours=${complianceState.windowHours}`);
+        if (!res || !res.success || !res.data) {
+            showToast((res && res.message) || 'Failed to load Terms & Compliance data', 'error');
+            return;
+        }
+        const data = res.data;
+        complianceState.data = data;
+        complianceState.clientsById.clear();
+        (data.clients || []).forEach(c => complianceState.clientsById.set(c.client_id, c));
+
+        const s = data.summary || {};
+        const versionBadge = document.getElementById('compliance-version-badge');
+        if (versionBadge) versionBadge.textContent = `v${data.terms_version || '2027-01-01'}`;
+
+        const navCnt = document.getElementById('nav-counter-compliance');
+        if (navCnt) navCnt.textContent = String((data.action_queue || []).length);
+
+        const setEl = (id, text) => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = text;
+        };
+        setEl('comp-stat-accepted', `${s.terms_accepted || 0} / ${s.total_clients || 0}`);
+        setEl('comp-stat-dpa', String(s.dpa_signed || 0));
+        setEl('comp-stat-overdue', String(s.overdue_15d || 0));
+        setEl('comp-stat-deletion', String(s.deletion_pending || 0));
+        setEl('comp-stat-signals', String(s.security_signals || 0));
+        setEl('comp-queue-badge', `${(data.action_queue || []).length} pending`);
+        setEl('comp-violations-badge', `${(data.violations || []).length} events`);
+
+        renderComplianceActionQueue(data.action_queue || []);
+        renderComplianceViolations(data.violations || []);
+        renderComplianceClientsTable(data.clients || []);
+    }
+
+    function renderComplianceActionQueue(items) {
+        const container = document.getElementById('comp-action-queue');
+        if (!container) return;
+        if (!items.length) {
+            container.innerHTML = `<div class="table-empty" style="padding: 28px 16px;"><div class="table-empty-text">No overdue payments, breach notices, or pending 15d image deletions.</div></div>`;
+            return;
+        }
+        container.innerHTML = items.map(c => `
+            <div class="health-item" style="align-items: flex-start; gap: 10px;">
+                <div class="health-item-left" style="gap: 4px;">
+                    <span class="health-name">${escapeHtml(c.org_name)}</span>
+                    <span class="health-desc">${(c.action_triggers || []).map(t => escapeHtml(t)).join(' • ')}</span>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="window.app.openComplianceModal('${escapeHtml(c.client_id)}')">Manage</button>
+            </div>
+        `).join('');
+    }
+
+    function renderComplianceViolations(items) {
+        const container = document.getElementById('comp-violations-list');
+        if (!container) return;
+        if (!items.length) {
+            container.innerHTML = `<div class="table-empty" style="padding: 28px 16px;"><div class="table-empty-text">No denied pings or Section 5 security signals in this window.</div></div>`;
+            return;
+        }
+        container.innerHTML = items.map(v => {
+            const isSec5 = v.category === 'section_5_security';
+            const badgeColor = isSec5 ? 'var(--rose, #ef4444)' : 'var(--amber, #f59e0b)';
+            const dt = v.created_at ? new Date(v.created_at).toLocaleString() : '—';
+            return `
+                <div class="health-item" style="align-items: flex-start; gap: 10px;">
+                    <div class="health-item-left" style="gap: 2px;">
+                        <span class="health-name" style="font-size: 12.5px;">${escapeHtml(v.org_name)} <span class="font-mono" style="color: var(--text-3); font-size: 11px;">(${escapeHtml(v.ip_address)})</span></span>
+                        <span class="health-desc">${escapeHtml(v.reason)} &bull; <span class="font-mono">${escapeHtml(dt)}</span></span>
+                    </div>
+                    <span class="badge-metric" style="color: ${badgeColor}; white-space: nowrap;">${isSec5 ? 'Sec 5' : 'Lifecycle'}</span>
+                </div>
+            `;
+        }).join('');
+    }
+
+    function renderComplianceClientsTable(clients) {
+        const tbody = document.getElementById('comp-clients-tbody');
+        if (!tbody) return;
+        if (!clients.length) {
+            tbody.innerHTML = `<tr><td colspan="8"><div class="table-empty"><div class="table-empty-text">No client organizations registered yet.</div></div></td></tr>`;
+            return;
+        }
+        const planLabels = {
+            pilot_60d: '60d Pilot',
+            monthly: 'Monthly',
+            annual: 'Annual',
+            enterprise: 'Enterprise'
+        };
+        const payLabels = {
+            current: ['Current', 'var(--emerald)'],
+            overdue_grace: ['Overdue <15d', 'var(--amber, #f59e0b)'],
+            overdue_15d: ['Overdue 15d+', 'var(--rose, #ef4444)'],
+            waived: ['Waived / Pilot', 'var(--text-3)']
+        };
+
+        tbody.innerHTML = clients.map(c => {
+            const payInfo = payLabels[c.payment_status] || payLabels.current;
+            const termsText = c.terms_accepted_at
+                ? `<span style="color: var(--emerald);">v${escapeHtml(c.terms_version)}</span><div style="font-size:11px;color:var(--text-3);">${formatIsoDateInput(c.terms_accepted_at)}</div>`
+                : `<span style="color: var(--text-3);">Pending</span>`;
+
+            let lifecycleText = `<span style="color: var(--text-3); font-size: 12px;">Active</span>`;
+            if (c.deletion_confirmed_at) {
+                lifecycleText = `<span style="color: var(--emerald); font-size: 12px;">Deleted (${formatIsoDateInput(c.deletion_confirmed_at)})</span>`;
+            } else if (c.deletion_due_at) {
+                const daysText = c.deletion_days_left !== null ? (c.deletion_days_left >= 0 ? `${c.deletion_days_left}d left` : `${Math.abs(c.deletion_days_left)}d overdue`) : 'pending';
+                lifecycleText = `<span style="color: var(--rose, #ef4444); font-size: 12px;">Due: ${daysText}</span>`;
+            } else if (c.revoked_licenses > 0 && !c.registry_token_revoked) {
+                lifecycleText = `<span style="color: var(--amber, #f59e0b); font-size: 12px;">Revoke GHCR token</span>`;
+            } else if (c.registry_token_revoked) {
+                lifecycleText = `<span style="color: var(--text-2); font-size: 12px;">Token revoked</span>`;
+            }
+
+            return `
+                <tr>
+                    <td>
+                        <div style="font-weight: 600;">${escapeHtml(c.org_name)}</div>
+                        <div style="font-size: 11px; color: var(--text-3);">${escapeHtml(c.email)}</div>
+                    </td>
+                    <td>
+                        <div>${escapeHtml(planLabels[c.plan_type] || c.plan_type)}${c.auto_renewal ? ' <span style="font-size:10.5px;color:var(--text-3);">· Auto</span>' : ''}</div>
+                        <div class="font-mono" style="font-size: 11px; color: var(--text-3);">${escapeHtml(c.order_form_ref || '—')}</div>
+                    </td>
+                    <td>${termsText}</td>
+                    <td>${c.dpa_signed ? '<span style="color:var(--emerald);">Signed</span>' : '<span style="color:var(--text-3);">—</span>'}</td>
+                    <td><span style="color: ${payInfo[1]}; font-weight: 500;">${payInfo[0]}</span></td>
+                    <td>${lifecycleText}</td>
+                    <td class="font-mono">${c.active_licenses}/${c.total_licenses}</td>
+                    <td class="align-right">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="window.app.openComplianceModal('${escapeHtml(c.client_id)}')">Manage</button>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    }
+
+    function openComplianceModal(clientId) {
+        const c = complianceState.clientsById.get(clientId);
+        if (!c) return;
+        const setVal = (id, val) => {
+            const el = document.getElementById(id);
+            if (el) el.value = val || '';
+        };
+        const setChk = (id, val) => {
+            const el = document.getElementById(id);
+            if (el) el.checked = Boolean(val);
+        };
+
+        const nameEl = document.getElementById('comp-modal-org-name');
+        if (nameEl) nameEl.textContent = c.org_name;
+        setVal('comp-client-id', c.client_id);
+        setVal('comp-terms-version', c.terms_version || '2027-01-01');
+        setVal('comp-terms-accepted-at', formatIsoDateInput(c.terms_accepted_at));
+        setVal('comp-plan-type', c.plan_type || 'pilot_60d');
+        setVal('comp-order-form-ref', c.order_form_ref || '');
+        setVal('comp-payment-status', c.payment_status || 'current');
+        setVal('comp-overdue-since', formatIsoDateInput(c.overdue_since));
+        setVal('comp-breach-notice-at', formatIsoDateInput(c.breach_notice_at));
+        setVal('comp-termination-date', formatIsoDateInput(c.termination_date));
+        setVal('comp-deletion-confirmed-at', formatIsoDateInput(c.deletion_confirmed_at));
+        setVal('comp-notes', c.compliance_notes || '');
+        setChk('comp-auto-renewal', c.auto_renewal);
+        setChk('comp-dpa-signed', c.dpa_signed);
+        setChk('comp-token-revoked', c.registry_token_revoked);
+
+        const modal = document.getElementById('modal-edit-compliance');
+        if (modal) modal.classList.add('open');
+    }
+
+    async function submitComplianceForm(event) {
+        if (event) event.preventDefault();
+        const clientId = (document.getElementById('comp-client-id') || {}).value;
+        if (!clientId) return;
+
+        const btn = document.getElementById('btn-save-compliance');
+        if (btn) btn.disabled = true;
+
+        const val = id => ((document.getElementById(id) || {}).value || '').trim();
+        const chk = id => Boolean((document.getElementById(id) || {}).checked);
+
+        try {
+            const res = await apiRequest(`/api/compliance/client/${encodeURIComponent(clientId)}`, 'PUT', {
+                terms_version: val('comp-terms-version') || '2027-01-01',
+                terms_accepted_at: val('comp-terms-accepted-at') || null,
+                plan_type: val('comp-plan-type') || 'pilot_60d',
+                order_form_ref: val('comp-order-form-ref') || null,
+                payment_status: val('comp-payment-status') || 'current',
+                overdue_since: val('comp-overdue-since') || null,
+                breach_notice_at: val('comp-breach-notice-at') || null,
+                termination_date: val('comp-termination-date') || null,
+                deletion_confirmed_at: val('comp-deletion-confirmed-at') || null,
+                auto_renewal: chk('comp-auto-renewal'),
+                dpa_signed: chk('comp-dpa-signed'),
+                registry_token_revoked: chk('comp-token-revoked'),
+                compliance_notes: val('comp-notes') || null
+            });
+            if (res && res.success) {
+                showToast('Terms & Compliance record updated', 'success');
+                closeModals();
+                await loadComplianceTab();
+            } else {
+                showToast((res && res.message) || 'Failed to save compliance record', 'error');
+            }
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
     // Expose window.app for inline HTML callers
     window.app = {
         switchTab,
+        loadComplianceTab,
+        setComplianceWindow,
+        openComplianceModal,
+        submitComplianceForm,
         closeModals,
         closeConfirmModal,
         copyKey,

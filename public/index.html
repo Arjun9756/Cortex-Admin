@@ -148,6 +148,11 @@
 
                 <div class="sb-group">
                     <h6>Administration</h6>
+                    <button class="sb-item nav-link" data-tab="compliance" id="nav-compliance">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><path d="m9 15 2 2 4-4"></path></svg>
+                        <span>Terms &amp; Compliance</span>
+                        <span class="cnt num" id="nav-counter-compliance">0</span>
+                    </button>
                     <button class="sb-item nav-link" data-tab="admins" id="nav-admins">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
                         <span>Team &amp; Security</span>
@@ -2158,6 +2163,134 @@
                     </div>
                 </section>
 
+                <!-- ═════════════════════════════════════════════════════════════
+                     TAB: TERMS & COMPLIANCE (Maps to cortexco.in/terms v2027-01-01)
+                     ═════════════════════════════════════════════════════════════ -->
+                <section class="tab-pane" id="pane-compliance">
+                    <div class="dashboard-grid">
+                        <!-- Ribbon -->
+                        <div class="workspace-ribbon" style="margin-bottom: 0;">
+                            <div class="ribbon-left">
+                                <span style="font-size: 13px; font-weight: 600; color: var(--text); margin-left: 4px;">Terms of Use &amp; EULA Compliance</span>
+                                <span class="badge-metric" id="compliance-version-badge" style="font-size: 10.5px;">v2027-01-01</span>
+                            </div>
+                            <div class="ribbon-right" style="max-width: none; flex: 0 0 auto;">
+                                <div class="range-switcher seg" id="compliance-range-switcher">
+                                    <button type="button" class="range-btn" data-hours="24" onclick="window.app.setComplianceWindow(24)">24h</button>
+                                    <button type="button" class="range-btn" data-hours="168" onclick="window.app.setComplianceWindow(168)">7d</button>
+                                    <button type="button" class="range-btn active" data-hours="720" onclick="window.app.setComplianceWindow(720)">30d</button>
+                                </div>
+                                <a href="https://cortexco.in/terms" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="text-decoration: none;">
+                                    <span>View Live Terms</span>
+                                </a>
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="window.app.loadComplianceTab()">
+                                    <span>Refresh</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 5-Metric Strip -->
+                        <div class="strip" style="grid-template-columns: repeat(5, minmax(0, 1fr));">
+                            <div>
+                                <div class="kl"><span>Terms Accepted</span></div>
+                                <div class="kv num" id="comp-stat-accepted">0 / 0</div>
+                                <div class="ks">EULA v2027-01-01</div>
+                            </div>
+                            <div>
+                                <div class="kl"><span>DPA Signed</span></div>
+                                <div class="kv num good" id="comp-stat-dpa">0</div>
+                                <div class="ks">DPDP 2023 / GDPR</div>
+                            </div>
+                            <div>
+                                <div class="kl"><span>Overdue (15d+)</span></div>
+                                <div class="kv num bad" id="comp-stat-overdue">0</div>
+                                <div class="ks">Sec 7 suspension trigger</div>
+                            </div>
+                            <div>
+                                <div class="kl"><span>15d Deletion Due</span></div>
+                                <div class="kv num acc" id="comp-stat-deletion">0</div>
+                                <div class="ks">Sec 13 post-termination</div>
+                            </div>
+                            <div>
+                                <div class="kl"><span>Sec 5 Signals</span></div>
+                                <div class="kv num bad" id="comp-stat-signals">0</div>
+                                <div class="ks">HWID / replay / key denials</div>
+                            </div>
+                        </div>
+
+                        <!-- Action Queue & Violation Signals -->
+                        <div class="operation-center-grid">
+                            <!-- Left: Post-Termination, Breach & Overdue Action Queue -->
+                            <div class="section-card">
+                                <div class="section-card-header">
+                                    <div class="section-title">
+                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+                                        <span>Action Queue (Terms Enforcement)</span>
+                                    </div>
+                                    <span class="badge-metric" id="comp-queue-badge">0 pending</span>
+                                </div>
+                                <div id="comp-action-queue" class="watchlist-container">
+                                    <div class="table-empty" style="padding: 28px 16px;">
+                                        <div class="table-empty-text">Loading enforcement queue...</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Right: Section 5 Security & Denial Feed -->
+                            <div class="section-card">
+                                <div class="section-card-header">
+                                    <div class="section-title">
+                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+                                        <span>Section 5 Security &amp; Denial Signals</span>
+                                    </div>
+                                    <span class="badge-metric" id="comp-violations-badge">0 events</span>
+                                </div>
+                                <div id="comp-violations-list" class="watchlist-container" style="max-height: 320px; overflow-y: auto;">
+                                    <div class="table-empty" style="padding: 28px 16px;">
+                                        <div class="table-empty-text">Scanning telemetry denials...</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Client Agreements & EULA Registry -->
+                        <div class="section-card">
+                            <div class="section-card-header">
+                                <div class="section-title">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+                                    <span>Client Agreements &amp; Compliance Registry</span>
+                                </div>
+                                <span style="font-size: 11.5px; color: var(--text-3);">60d Pilot &bull; 30d Non-Renewal &bull; 15d Overdue &bull; 30d Cure &bull; 15d Image Deletion</span>
+                            </div>
+                            <div class="table-viewport">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Organization</th>
+                                            <th>Plan &amp; Order Form</th>
+                                            <th>Terms Status</th>
+                                            <th>DPA</th>
+                                            <th>Payment</th>
+                                            <th>Token / Deletion</th>
+                                            <th>Licenses</th>
+                                            <th class="align-right">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="comp-clients-tbody">
+                                        <tr>
+                                            <td colspan="8">
+                                                <div class="table-empty">
+                                                    <div class="table-empty-text">Loading client compliance registry...</div>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
             </div>
         </main>
     </div>
@@ -3089,6 +3222,102 @@
         </div>
     </div>
 
+    <!-- Modal: Edit Client Compliance & Terms -->
+    <div class="modal-overlay" id="modal-edit-compliance">
+        <div class="modal-box" style="max-width: 580px;">
+            <div class="modal-header">
+                <div class="modal-title">Manage Terms &amp; Compliance — <span id="comp-modal-org-name">Client</span></div>
+                <button class="btn-icon" onclick="window.app.closeModals()">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+            <form id="form-edit-compliance" onsubmit="window.app.submitComplianceForm(event)">
+                <input type="hidden" id="comp-client-id">
+                <div class="modal-body form-stack" style="max-height: 70vh; overflow-y: auto;">
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                        <div class="form-group">
+                            <label for="comp-terms-version">Terms / EULA Version</label>
+                            <input type="text" id="comp-terms-version" class="form-input font-mono" value="2027-01-01">
+                        </div>
+                        <div class="form-group">
+                            <label for="comp-terms-accepted-at">Terms Accepted Date</label>
+                            <input type="date" id="comp-terms-accepted-at" class="form-input">
+                        </div>
+                    </div>
+
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                        <div class="form-group">
+                            <label for="comp-plan-type">Agreement / Plan Type</label>
+                            <select id="comp-plan-type" class="form-select">
+                                <option value="pilot_60d">60-Day In-VPC Pilot (Sec 6)</option>
+                                <option value="monthly">Monthly Subscription</option>
+                                <option value="annual">Annual Subscription</option>
+                                <option value="enterprise">Enterprise Custom</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="comp-order-form-ref">Order Form / Invoice Ref</label>
+                            <input type="text" id="comp-order-form-ref" class="form-input font-mono" placeholder="e.g. OF-2027-001">
+                        </div>
+                    </div>
+
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                        <div class="form-group">
+                            <label for="comp-payment-status">Payment Status (Sec 7)</label>
+                            <select id="comp-payment-status" class="form-select">
+                                <option value="current">Current</option>
+                                <option value="overdue_grace">Overdue (Grace &lt;15d)</option>
+                                <option value="overdue_15d">Overdue 15d+ (Suspension Eligible)</option>
+                                <option value="waived">Waived / Pilot Free</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="comp-overdue-since">Overdue Since</label>
+                            <input type="date" id="comp-overdue-since" class="form-input">
+                        </div>
+                    </div>
+
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                        <div class="form-group">
+                            <label for="comp-breach-notice-at">Breach Notice Date (30d Cure)</label>
+                            <input type="date" id="comp-breach-notice-at" class="form-input">
+                        </div>
+                        <div class="form-group">
+                            <label for="comp-termination-date">Termination Date (+15d Deletion)</label>
+                            <input type="date" id="comp-termination-date" class="form-input">
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="comp-deletion-confirmed-at">Image Deletion Confirmed Date (Sec 13)</label>
+                        <input type="date" id="comp-deletion-confirmed-at" class="form-input">
+                    </div>
+
+                    <div style="display: flex; flex-wrap: wrap; gap: 18px; padding: 6px 2px;">
+                        <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; cursor: pointer;">
+                            <input type="checkbox" id="comp-auto-renewal"> Auto-Renewal (30d notice)
+                        </label>
+                        <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; cursor: pointer;">
+                            <input type="checkbox" id="comp-dpa-signed"> DPA Signed (DPDP/GDPR)
+                        </label>
+                        <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; cursor: pointer;">
+                            <input type="checkbox" id="comp-token-revoked"> GHCR Pull Token Revoked
+                        </label>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="comp-notes">Internal Legal / Compliance Notes</label>
+                        <textarea id="comp-notes" class="form-input" rows="3" placeholder="e.g. Order Form signed by CTO, deletion confirmed via email..."></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="window.app.closeModals()">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="btn-save-compliance">Save Compliance Record</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- Master Authentication Gate (Mandatory Session Shield) -->
     <div class="auth-gate-overlay" id="auth-gate-overlay">
         <div class="auth-card">
@@ -3133,6 +3362,6 @@
     <div class="toast-container" id="toast-container"></div>
 
     <!-- Application Script with Cache Buster -->
-    <script src="/js/app.js?v=5.0.7"></script>
+    <script src="/js/app.js?v=5.0.8"></script>
 </body>
 </html>

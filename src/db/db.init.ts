@@ -176,6 +176,31 @@ export async function initDatabase() {
             // column already exists
         }
 
+        // 6b. Client Compliance & Terms Tracking Table (maps directly to cortexco.in/terms v2027-01-01)
+        await connection.query(`
+            CREATE TABLE IF NOT EXISTS client_compliance (
+                client_id VARCHAR(32) PRIMARY KEY,
+                terms_version VARCHAR(32) DEFAULT '2027-01-01',
+                terms_accepted_at DATETIME NULL,
+                plan_type ENUM('pilot_60d', 'monthly', 'annual', 'enterprise') DEFAULT 'pilot_60d',
+                order_form_ref VARCHAR(120) NULL,
+                auto_renewal TINYINT(1) DEFAULT 1,
+                dpa_signed TINYINT(1) DEFAULT 0,
+                payment_status ENUM('current', 'overdue_grace', 'overdue_15d', 'waived') DEFAULT 'current',
+                overdue_since DATETIME NULL,
+                registry_token_revoked TINYINT(1) DEFAULT 0,
+                termination_date DATETIME NULL,
+                deletion_due_at DATETIME NULL,
+                deletion_confirmed_at DATETIME NULL,
+                breach_notice_at DATETIME NULL,
+                compliance_notes TEXT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE,
+                INDEX idx_compliance_payment (payment_status),
+                INDEX idx_compliance_deletion_due (deletion_due_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        `);
+
         // 7. High-Performance Indexing Suite & Self-Healing Optimization
         const ensureIndex = async (tableName: string, indexName: string, columnsSql: string) => {
             try {

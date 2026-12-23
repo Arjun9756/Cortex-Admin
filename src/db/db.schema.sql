@@ -105,3 +105,25 @@ create table admin_users(
     created_at timestamp default current_timestamp,
     index idx_email (email)
 );
+
+create table client_compliance(
+    client_id varchar(32) primary key,
+    terms_version varchar(32) default '2027-01-01',
+    terms_accepted_at datetime null,
+    plan_type enum('pilot_60d', 'monthly', 'annual', 'enterprise') default 'pilot_60d',
+    order_form_ref varchar(120) null,
+    auto_renewal tinyint(1) default 1,
+    dpa_signed tinyint(1) default 0,
+    payment_status enum('current', 'overdue_grace', 'overdue_15d', 'waived') default 'current',
+    overdue_since datetime null,
+    registry_token_revoked tinyint(1) default 0,
+    termination_date datetime null,
+    deletion_due_at datetime null,
+    deletion_confirmed_at datetime null,
+    breach_notice_at datetime null,
+    compliance_notes text null,
+    updated_at timestamp default current_timestamp on update current_timestamp,
+    foreign key (client_id) references clients(id) on delete cascade,
+    index idx_compliance_payment (payment_status),
+    index idx_compliance_deletion_due (deletion_due_at)
+);

@@ -13,6 +13,7 @@ import adminRoutes from './modules/admin/admin.route.js';
 import analyticsRoutes from './modules/analytics/analytics.route.js';
 import { oauthRouter } from './modules/oauth/oauth.route.js';
 import emailRoutes from './modules/email/email.route.js';
+import complianceRoutes from './modules/compliance/compliance.route.js';
 
 const __filename = import.meta.filename;
 const __dirname = path.dirname(__filename);
@@ -100,7 +101,7 @@ export async function ensureDatabaseReady() {
 }
 
 // Pre-flight database readiness check for database-backed API routes (Email and /login are resilient)
-app.use(['/api/clients', '/api/license', '/api/admin', '/api/analytics', '/api/oauth', '/clients', '/license', '/admin', '/analytics', '/oauth'], async (req: Request, res: Response, next: NextFunction) => {
+app.use(['/api/clients', '/api/license', '/api/admin', '/api/analytics', '/api/oauth', '/api/compliance', '/clients', '/license', '/admin', '/analytics', '/oauth', '/compliance'], async (req: Request, res: Response, next: NextFunction) => {
     if (
         req.path === '/login' || 
         req.path === '/api/admin/login' || 
@@ -125,6 +126,7 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/oauth', oauthRouter);
 app.use('/api/email', emailRoutes);
+app.use('/api/compliance', complianceRoutes);
 
 app.use('/clients', clientRoutes);
 app.use('/license', licenseRoutes);
@@ -132,6 +134,7 @@ app.use('/admin', adminRoutes);
 app.use('/analytics', analyticsRoutes);
 app.use('/oauth', oauthRouter);
 app.use('/email', emailRoutes);
+app.use('/compliance', complianceRoutes);
 
 // System Health Endpoint
 app.get(['/api/health', '/health'], (req: Request, res: Response) => {
